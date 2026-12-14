@@ -1,5 +1,23 @@
-option(${PROJECT_NAME}_ENABLE_CLANG_TIDY "Enable clang-tidy" ON)
-option(${PROJECT_NAME}_ENABLE_CPPCHECK "Enable cppcheck" ON)
+
+# Both analyzers default OFF and are enforced solely by the dedicated "Static
+# Analysis" workflow (.github/workflows/static-analysis.yml), whose jobs opt in
+# explicitly with -DCharybdis_ENABLE_<TOOL>=ON.
+#
+# Defaulting them ON meant every configuration that did not opt out re-ran
+# clang-tidy over every translation unit -- the build-test matrix (gcc/clang x
+# debug/release) plus the install, asan/tsan, coverage, codeql, integration-tests
+# and release builds -- while the dedicated clang-tidy job, gated by the required
+# `lint` aggregate, already existed to do exactly that. Same defect class as
+# Agamemnon #515/#516, where the duplicate cost pinned every matrix job at its
+# 30-minute timeout-minutes cap. See #373.
+#
+# scripts/test-static-analysis-policy.py fails if either default flips back, or
+# if a build configuration other than the Static Analysis workflow opts in.
+option(${PROJECT_NAME}_ENABLE_CLANG_TIDY "Run clang-tidy during compilation (opt-in; Static Analysis workflow only)" OFF)
+option(${PROJECT_NAME}_ENABLE_CPPCHECK "Run cppcheck during compilation (opt-in; Static Analysis workflow only)" OFF)
+option(CHARYBDIS_CLANGTIDY_ALLOW_BROKEN_SYSROOT
+       "When ON, downgrade conda sysroot probe failures from FATAL_ERROR to WARNING (see issue #84)"
+       OFF)
 option(${PROJECT_NAME}_ENABLE_IWYU "Enable include-what-you-use" OFF)
 
 if(${PROJECT_NAME}_ENABLE_CLANG_TIDY)
@@ -141,8 +159,48 @@ endif()
 if(${PROJECT_NAME}_ENABLE_CPPCHECK)
   find_program(CPPCHECK cppcheck)
   if(CPPCHECK)
-    set(CMAKE_CXX_CPPCHECK ${CPPCHECK} --suppress=missingInclude --enable=all
-                           --inline-suppr --inconclusive)
+    # --library=googletest teaches cppcheck the gtest TEST()/TEST_F() macros via the
+    # shipped cfg/googletest.cfg (which defines them as function definitions).
+    # Without it `<gtest/gtest.h>` is never on cppcheck's include path, `TEST` is an
+    # unknown macro, and cppcheck aborts every gtest translation unit at the SECOND
+    # TEST() with `error: syntax error [syntaxError]` -- analyzing none of it. That
+    # silently skipped 11 of 13 TUs. See #375.
+    #
+    # --error-exitcode=1 is what makes this a gate. CMake's CMAKE_CXX_CPPCHECK
+    # integration never adds it, so without it the build succeeds even on
+    # `error:`-severity findings and the required `lint` aggregate passes on a
+    # clean-looking job that found nothing.
+    #
+    # The three --suppress= entries below are the *only* findings suppressed by id;
+    # everything else is either fixed or suppressed inline at its site. Each is
+    # unavoidable under CMake's per-translation-unit invocation:
+    #
+    #   missingIncludeSystem  cppcheck is not given any -isystem paths, so every
+    #                         `#include <...>` reports this. cppcheck's own message
+    #                         says it does not need stdlib headers. Note this is NOT
+    #                         `missingInclude` -- the project-header id -- because
+    #                         the build does pass -I include and -I build/debug/include,
+    #                         so those resolve. The two ids were previously conflated.
+    #   unusedFunction        only reliable in whole-program mode; per-TU every
+    #                         function used from another TU is a false positive, and
+    #                         googletest.cfg defines each TEST body as a function.
+    #   unmatchedSuppression  a suppression is "unused" in any TU with no finding of
+    #                         that id (e.g. unusedFunction in main.cpp), and reports
+    #                         itself as a finding. Without this the gate would fail
+    #                         on the suppressions that make it usable. The cost is
+    #                         that a *stale* suppression becomes invisible, so
+    #                         scripts/test-static-analysis-policy.py pins this exact
+    #                         list and fails if it changes.
+    set(CMAKE_CXX_CPPCHECK
+        ${CPPCHECK}
+        --enable=all
+        --inline-suppr
+        --inconclusive
+        --library=googletest
+        --error-exitcode=1
+        --suppress=missingIncludeSystem
+        --suppress=unusedFunction
+        --suppress=unmatchedSuppression)
   else()
     message(WARNING "cppcheck not found")
   endif()
