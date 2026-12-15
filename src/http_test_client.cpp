@@ -146,6 +146,25 @@ struct HttpTestClient::CircuitBreaker {
   std::chrono::steady_clock::time_point opened_at_;
 };
 
+// ── Port parsing (exposed in namespace detail for unit tests, #138) ─────────
+
+namespace detail {
+
+int parse_port(const std::string& port_str) {
+  try {
+    return std::stoi(port_str);
+    // NOLINTNEXTLINE(bugprone-empty-catch) — catch rethrows, not empty
+  } catch (const std::invalid_argument& e) {
+    // Unreachable from the constructor's (\d+) capture — see header invariant (#138).
+    throw std::runtime_error("HttpTestClient: invalid port '" + port_str + "': " + e.what());
+    // NOLINTNEXTLINE(bugprone-empty-catch) — catch rethrows, not empty
+  } catch (const std::out_of_range& e) {
+    throw std::runtime_error("HttpTestClient: port out of range '" + port_str + "': " + e.what());
+  }
+}
+
+}  // namespace detail
+
 // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init,hicpp-member-init)
 HttpTestClient::HttpTestClient(const std::string& base_url, RetryPolicy retry,
                                CircuitBreakerConfig breaker_cfg)
@@ -159,23 +178,14 @@ HttpTestClient::HttpTestClient(const std::string& base_url, RetryPolicy retry,
   if (std::regex_match(base_url, match, url_re)) {
     host_ = match[2].str();
     if (match[3].matched) {
-      try {
-        port_ = std::stoi(match[3].str());
-        // NOLINTNEXTLINE(bugprone-empty-catch) — catch rethrows, not empty
-      } catch (const std::invalid_argument& e) {
-        throw std::runtime_error("HttpTestClient: invalid port '" + match[3].str() +
-                                 "': " + e.what());
-        // NOLINTNEXTLINE(bugprone-empty-catch) — catch rethrows, not empty
-      } catch (const std::out_of_range& e) {
-        throw std::runtime_error("HttpTestClient: port out of range '" + match[3].str() +
-                                 "': " + e.what());
-      }
+      port_ = detail::parse_port(match[3].str());
       if (port_ < 1 || port_ > 65535) {
         throw std::runtime_error("HttpTestClient: port out of valid range [1,65535]: " +
                                  match[3].str());
       }
     } else {
       port_ = (match[1].str() == "https") ? 443 : 80;
+    }
     }
   } else if (base_url.rfind("http://", 0) == 0 || base_url.rfind("https://", 0) == 0) {
     // Looks like an HTTP URL but is malformed (e.g. empty host) — throwing is
