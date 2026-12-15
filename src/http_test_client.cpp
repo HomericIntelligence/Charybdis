@@ -167,8 +167,16 @@ int parse_port(const std::string& port_str) {
 
 // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init,hicpp-member-init)
 HttpTestClient::HttpTestClient(const std::string& base_url, RetryPolicy retry,
-                               CircuitBreakerConfig breaker_cfg)
-    : retry_(retry), cb_(std::make_unique<CircuitBreaker>(breaker_cfg)) {
+                               CircuitBreakerConfig breaker_cfg, TimeoutConfig timeouts)
+    : retry_(retry), timeouts_(timeouts), cb_(std::make_unique<CircuitBreaker>(breaker_cfg)) {
+  if (timeouts_.connection_timeout_sec < 0) {
+    throw std::runtime_error("HttpTestClient: connection_timeout_sec must be >= 0, got " +
+                             std::to_string(timeouts_.connection_timeout_sec));
+  }
+  if (timeouts_.read_timeout_sec < 0) {
+    throw std::runtime_error("HttpTestClient: read_timeout_sec must be >= 0, got " +
+                             std::to_string(timeouts_.read_timeout_sec));
+  }
   // Parse "http(s)://host[:port][/path]" into host and port. Port defaults to
   // 80 (http) or 443 (https) when omitted; any path/query suffix is ignored
   // because httplib::Client only needs host and port.
