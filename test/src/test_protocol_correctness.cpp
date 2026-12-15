@@ -8,6 +8,7 @@
 #include "charybdis/http_test_client.hpp"
 #include "charybdis/test_helpers.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <memory>
 #include <nlohmann/json.hpp>
@@ -103,13 +104,15 @@ TEST_F(ProtocolCorrectnessTest, TaskStateOnlyPendingOrCompleted) {
   std::ignore = wait_until(
       [&]() {
         const auto resp = client_->get("/v1/tasks");
-        for (const auto& task : resp.body.value("tasks", nlohmann::json::array())) {
-          if (task.value("id", "") == task_id) {
-            observed_states.insert(task.value("status", "unknown"));
-            return task.value("status", "") == "completed";
-          }
+        const auto& task_list = resp.body.value("tasks", nlohmann::json::array());
+        const auto task_it =
+            std::find_if(task_list.begin(), task_list.end(),
+                         [&](const auto& task) { return task.value("id", "") == task_id; });
+        if (task_it == task_list.end()) {
+          return false;
         }
-        return false;
+        observed_states.insert(task_it->value("status", "unknown"));
+        return task_it->value("status", "") == "completed";
       },
       std::chrono::seconds{30});
 
