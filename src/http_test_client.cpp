@@ -186,7 +186,6 @@ HttpTestClient::HttpTestClient(const std::string& base_url, RetryPolicy retry,
     } else {
       port_ = (match[1].str() == "https") ? 443 : 80;
     }
-    }
   } else if (base_url.rfind("http://", 0) == 0 || base_url.rfind("https://", 0) == 0) {
     // Looks like an HTTP URL but is malformed (e.g. empty host) — throwing is
     // better than silently connecting to the wrong endpoint (issue #137).
