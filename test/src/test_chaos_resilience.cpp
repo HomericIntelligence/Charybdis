@@ -84,8 +84,8 @@ class ChaosResilienceTest : public ::testing::Test {
                       << "unreachable for " << kTeardownTimeout.count() << "s; "
                       << "tracked fault count: " << ours.size();
       } else {
-        ADD_FAILURE() << "TearDown: GET /v1/chaos still lists faults from this "
-                      << "test after " << kTeardownTimeout.count()
+        ADD_FAILURE() << "TearDown: GET /v1/chaos still lists faults from this " << "test after "
+                      << kTeardownTimeout.count()
                       << "s — leaked fault may corrupt subsequent tests (issue #97)";
       }
     }
