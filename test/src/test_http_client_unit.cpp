@@ -333,8 +333,7 @@ TEST_F(HttpTestClientOnline, PostRejectsOversizedBody) {
 }
 
 TEST_F(HttpTestClientOnline, PostRawRejectsOversizedBody) {
-  const auto resp =
-      client_->post_raw("/v1/oversized-echo", R"({"x":1})", "application/json");
+  const auto resp = client_->post_raw("/v1/oversized-echo", R"({"x":1})", "application/json");
   EXPECT_EQ(resp.body.value("error", ""), "response_too_large");
   EXPECT_NE(resp.status, 0);
 }

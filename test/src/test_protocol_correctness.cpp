@@ -77,18 +77,16 @@ TEST_F(ProtocolCorrectnessTest, C10IdempotentStreamCreation) {
 TEST_F(ProtocolCorrectnessTest, TaskStateOnlyPendingOrCompleted) {
   // Create and immediately check state
   const auto team_create = client_->post("/v1/teams", {{"name", "state-team"}});
-  const std::string team_id =
-      team_create.body.value("team", nlohmann::json{}).value("id", "");
+  const std::string team_id = team_create.body.value("team", nlohmann::json{}).value("id", "");
 
-  const auto agent_create =
-      client_->post("/v1/agents", {{"name", "state-agent"},
-                                   {"label", "State"},
-                                   {"program", "none"},
-                                   {"workingDirectory", "/tmp"},
-                                   {"taskDescription", "state"},
-                                   {"tags", nlohmann::json::array()},
-                                   {"owner", "e2e"},
-                                   {"role", "member"}});
+  const auto agent_create = client_->post("/v1/agents", {{"name", "state-agent"},
+                                                         {"label", "State"},
+                                                         {"program", "none"},
+                                                         {"workingDirectory", "/tmp"},
+                                                         {"taskDescription", "state"},
+                                                         {"tags", nlohmann::json::array()},
+                                                         {"owner", "e2e"},
+                                                         {"role", "member"}});
   const std::string agent_id = extract_agent_id(agent_create.body);
 
   const auto task_create =
@@ -96,8 +94,7 @@ TEST_F(ProtocolCorrectnessTest, TaskStateOnlyPendingOrCompleted) {
                                                         {"description", "state"},
                                                         {"type", "hello"},
                                                         {"assigneeAgentId", agent_id}});
-  const std::string task_id =
-      task_create.body.value("task", nlohmann::json{}).value("id", "");
+  const std::string task_id = task_create.body.value("task", nlohmann::json{}).value("id", "");
 
   // Poll and collect states
   std::set<std::string> observed_states;
