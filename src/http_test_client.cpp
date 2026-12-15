@@ -1,5 +1,7 @@
 #include "charybdis/http_test_client.hpp"
 
+#include "charybdis/subject_filter.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -16,6 +18,32 @@
 namespace charybdis {
 
 namespace {
+
+/// Extracts the optional string `subject` field from a queue-starve body.
+/// Returns the empty string when the field is absent or not a string.
+std::string queue_starve_subject(const nlohmann::json& body) {
+  if (body.is_object()) {
+    const auto subject_it = body.find("subject");
+    if (subject_it != body.end() && subject_it->is_string()) {
+      return subject_it->get<std::string>();
+    }
+  }
+  return {};
+}
+
+/// Choke-point guard for queue-starve injection (issue #179): every
+/// queue-starve POST through this client must carry an explicit
+/// test-namespaced subject. A body-less request stalls ALL pull consumers —
+/// precisely the production-leak risk the filter exists to prevent — so an
+/// absent or empty subject is refused outright.
+void enforce_queue_starve_subject(const std::string& subject) {
+  if (subject.empty()) {
+    throw SubjectFilterViolation(
+        "Charybdis subject filter: queue-starve POST requires an explicit "
+        "'subject' field; a body-less request stalls ALL pull consumers");
+  }
+  require_subject_allowed("queue-starve", subject);
+}
 
 /// Thread-local jitter source. Avoids per-call construction of a Mersenne
 /// twister and avoids a global mutex on the RNG.
@@ -107,6 +135,25 @@ struct HttpTestClient::CircuitBreaker {
   std::chrono::steady_clock::time_point opened_at_;
 };
 
+// ── Port parsing (exposed in namespace detail for unit tests, #138) ─────────
+
+namespace detail {
+
+int parse_port(const std::string& port_str) {
+  try {
+    return std::stoi(port_str);
+    // NOLINTNEXTLINE(bugprone-empty-catch) — catch rethrows, not empty
+  } catch (const std::invalid_argument& e) {
+    // Unreachable from the constructor's (\d+) capture — see header invariant (#138).
+    throw std::runtime_error("HttpTestClient: invalid port '" + port_str + "': " + e.what());
+    // NOLINTNEXTLINE(bugprone-empty-catch) — catch rethrows, not empty
+  } catch (const std::out_of_range& e) {
+    throw std::runtime_error("HttpTestClient: port out of range '" + port_str + "': " + e.what());
+  }
+}
+
+}  // namespace detail
+
 // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init,hicpp-member-init)
 HttpTestClient::HttpTestClient(const std::string& base_url, RetryPolicy retry,
                                CircuitBreakerConfig breaker_cfg, TimeoutConfig timeouts)
@@ -125,17 +172,7 @@ HttpTestClient::HttpTestClient(const std::string& base_url, RetryPolicy retry,
   std::smatch match = {};
   if (std::regex_match(base_url, match, url_re)) {
     host_ = match[1].str();
-    try {
-      port_ = std::stoi(match[2].str());
-      // NOLINTNEXTLINE(bugprone-empty-catch) — catch rethrows, not empty
-    } catch (const std::invalid_argument& e) {
-      throw std::runtime_error("HttpTestClient: invalid port '" + match[2].str() +
-                               "': " + e.what());
-      // NOLINTNEXTLINE(bugprone-empty-catch) — catch rethrows, not empty
-    } catch (const std::out_of_range& e) {
-      throw std::runtime_error("HttpTestClient: port out of range '" + match[2].str() +
-                               "': " + e.what());
-    }
+    port_ = detail::parse_port(match[2].str());
     if (port_ < 1 || port_ > 65535) {
       throw std::runtime_error("HttpTestClient: port out of valid range [1,65535]: " +
                                match[2].str());
@@ -207,6 +244,12 @@ HttpTestClient::Response HttpTestClient::get(const std::string& path) {
 }
 
 HttpTestClient::Response HttpTestClient::post(const std::string& path, const nlohmann::json& body) {
+  // Machine-enforced subject filter (issue #179): the queue-starve gate runs
+  // before any retry/breaker/network logic, so no caller of this client can
+  // bypass it — enforcement is not merely caller-opt-in.
+  if (path == "/v1/chaos/queue-starve") {
+    enforce_queue_starve_subject(queue_starve_subject(body));
+  }
   return post_raw(path, body.dump(), "application/json");
 }
 
@@ -218,6 +261,19 @@ HttpTestClient::Response HttpTestClient::del(const std::string& path) {
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters,readability-convert-member-functions-to-static)
 HttpTestClient::Response HttpTestClient::post_raw(const std::string& path, const std::string& body,
                                                   const std::string& content_type) {
+  // Same gate as `post` (issue #179): `post_raw` must not be a bypass. A raw
+  // body that does not parse as a JSON object with a non-empty subject is
+  // refused — malformed payloads carry no explicit subject to validate.
+  if (path == "/v1/chaos/queue-starve") {
+    try {
+      enforce_queue_starve_subject(queue_starve_subject(nlohmann::json::parse(body)));
+    } catch (const nlohmann::json::parse_error&) {
+      // Convert, not swallow: a malformed body carries no explicit subject.
+      throw SubjectFilterViolation(
+          "Charybdis subject filter: queue-starve raw POST body is not valid "
+          "JSON; an explicit 'subject' field is required");
+    }
+  }
   return run_with_retry(retry_, *cb_, [&] { return client_->Post(path, body, content_type); });
 }
 
