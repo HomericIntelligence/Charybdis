@@ -163,8 +163,7 @@ TEST(TestHelpersUnit, FaultsContainIdsMatchingIdReturnsTrue) {
 
 TEST(TestHelpersUnit, FaultsContainIdsNonMatchingIdsOnlyReturnsFalse) {
   const nlohmann::json body = {
-      {"faults",
-       nlohmann::json::array({{{"id", "other-1"}}, {{"id", "other-2"}}})}};
+      {"faults", nlohmann::json::array({{{"id", "other-1"}}, {{"id", "other-2"}}})}};
   EXPECT_FALSE(faults_contain_ids(body, {"fault-a", "fault-b"}));
 }
 
@@ -175,8 +174,7 @@ TEST(TestHelpersUnit, FaultsContainIdsMissingFaultsKeyReturnsFalse) {
 
 TEST(TestHelpersUnit, FaultsContainIdsMultipleTrackedWithOneLingeringReturnsTrue) {
   const nlohmann::json body = {
-      {"faults",
-       nlohmann::json::array({{{"id", "unrelated"}}, {{"id", "fault-b"}}})}};
+      {"faults", nlohmann::json::array({{{"id", "unrelated"}}, {{"id", "fault-b"}}})}};
   EXPECT_TRUE(faults_contain_ids(body, {"fault-a", "fault-b"}));
 }
 

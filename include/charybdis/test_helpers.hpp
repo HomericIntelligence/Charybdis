@@ -98,8 +98,7 @@ bool wait_until(Pred pred, std::chrono::seconds timeout = std::chrono::seconds{3
 /// @param body Parsed JSON body of a `GET /v1/chaos` response.
 /// @param ids Fault IDs owned by the caller (e.g. a test's injected faults).
 /// @return true if at least one listed fault's `"id"` matches any of `ids`.
-inline bool faults_contain_ids(const nlohmann::json& body,
-                               const std::vector<std::string>& ids) {
+inline bool faults_contain_ids(const nlohmann::json& body, const std::vector<std::string>& ids) {
   const auto faults = body.value("faults", nlohmann::json::array());
   return std::ranges::any_of(faults, [&ids](const auto& fault) {
     const std::string fault_id = fault.value("id", "");
