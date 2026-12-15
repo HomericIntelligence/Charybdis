@@ -13,8 +13,12 @@ fi
 # can resolve compiler-builtin headers (stddef.h) and libc headers even when its
 # LLVM frontend differs from the compile-toolchain frontend (conda/pixi GCC).
 COMPILER="${CXX:-g++}"
-GCC_INCLUDE_DIR="$("$COMPILER" -print-file-name=include)" || true
-COMPILER_SYSROOT="$("$COMPILER" -print-sysroot)" || true
+if ! GCC_INCLUDE_DIR="$("$COMPILER" -print-file-name=include)"; then
+  GCC_INCLUDE_DIR=""
+fi
+if ! COMPILER_SYSROOT="$("$COMPILER" -print-sysroot)"; then
+  COMPILER_SYSROOT=""
+fi
 EXTRA_ARGS=()
 if [ -n "${GCC_INCLUDE_DIR}" ] && [ "${GCC_INCLUDE_DIR}" != "include" ]; then
   EXTRA_ARGS+=("--extra-arg=-isystem${GCC_INCLUDE_DIR}")
