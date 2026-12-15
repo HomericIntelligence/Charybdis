@@ -194,7 +194,7 @@ HttpTestClient::HttpTestClient(const std::string& base_url, RetryPolicy retry,
     } else {
       port_ = (match[1].str() == "https") ? 443 : 80;
     }
-  } else if (base_url.rfind("http://", 0) == 0 || base_url.rfind("https://", 0) == 0) {
+  } else if (base_url.starts_with("http://") || base_url.starts_with("https://")) {
     // Looks like an HTTP URL but is malformed (e.g. empty host) — throwing is
     // better than silently connecting to the wrong endpoint (issue #137).
     throw std::runtime_error("HttpTestClient: unparseable HTTP URL: " + base_url);
