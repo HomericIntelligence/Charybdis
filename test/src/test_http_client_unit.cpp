@@ -62,6 +62,7 @@ TEST(HttpTestClientUnit, OutOfValidPortRangeThrows) {
 
 TEST(HttpTestClientUnit, ZeroPortThrows) {
   // 0 matches the (\d+) regex and passes stoi but is outside the valid TCP port range [1,65535].
+  // cppcheck-suppress unusedScopedObject
   EXPECT_THROW(HttpTestClient("http://127.0.0.1:0"), std::runtime_error);
 }
 
