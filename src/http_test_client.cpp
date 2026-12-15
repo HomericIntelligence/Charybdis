@@ -172,7 +172,7 @@ HttpTestClient::HttpTestClient(const std::string& base_url, RetryPolicy retry,
   // Parse "http(s)://host[:port][/path]" into host and port. Port defaults to
   // 80 (http) or 443 (https) when omitted; any path/query suffix is ignored
   // because httplib::Client only needs host and port.
-  const std::regex url_re(R"((https?)://([^:/?#]+)(?::(\d+))?(?:[/?#].*)?)");
+  const std::regex url_re(R"((https?)://([^:/?#]+)(?::([1-9]\d{0,4}|0))?(?:[/?#].*)?)");
   // NOLINTNEXTLINE(misc-const-correctness) — mutated as regex_match output parameter
   std::smatch match = {};
   if (std::regex_match(base_url, match, url_re)) {

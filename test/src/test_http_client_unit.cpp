@@ -81,13 +81,23 @@ TEST(HttpTestClientUnit, MalformedHttpUrlThrows) {
   EXPECT_THROW((void)HttpTestClient("https://"), std::runtime_error);
 }
 
-TEST(HttpTestClientUnit, OutOfRangePortThrows) {
-  // 11-digit value overflows int — stoi throws std::out_of_range, rethrown as
-  // std::runtime_error. The temporary below IS the expression under test:
-  // cppcheck's googletest.cfg expands EXPECT_THROW to try{code;}catch(e){},
-  // which discards any nameable object, so the finding is an artefact.
+TEST(HttpTestClientUnit, OverflowingDigitPortThrows) {
+  // The anchored port grammar rejects values wider than 5 digits; the URL is
+  // treated as malformed and throws instead of falling back to localhost:8080.
   // cppcheck-suppress unusedScopedObject
   EXPECT_THROW(HttpTestClient("http://127.0.0.1:99999999999"), std::runtime_error);
+}
+
+TEST(HttpTestClientUnit, LeadingZeroPortThrows) {
+  // ":080" is rejected by the anchored port grammar rather than parsed as 80.
+  // cppcheck-suppress unusedScopedObject
+  EXPECT_THROW(HttpTestClient("http://127.0.0.1:080"), std::runtime_error);
+}
+
+TEST(HttpTestClientUnit, ZeroPortThrows) {
+  // ":0" matches the grammar and is rejected by the [1,65535] range guard.
+  // cppcheck-suppress unusedScopedObject
+  EXPECT_THROW(HttpTestClient("http://127.0.0.1:0"), std::runtime_error);
 }
 
 TEST(HttpTestClientUnit, OutOfValidPortRangeThrows) {
