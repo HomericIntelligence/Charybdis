@@ -1,3 +1,14 @@
+# Pin the Node runtime for `language: node` hooks (markdownlint-cli2).
+# pre-commit drives nodeenv with `--node=latest`, and nodejs.org/dist now
+# advertises a 27.0.0-alpha prerelease as the newest entry. nodeenv 1.10.0
+# (pulled in by pre-commit and frozen in uv.lock) cannot parse a prerelease
+# patch component and aborts hook installation with
+# `ValueError: invalid literal for int() with base 10: '0-alpha'`, which fails
+# `pre-commit install-hooks` in ci/Containerfile.
+# Pinning an exact LTS release keeps hook environments reproducible.
+default_language_version:
+  node: "26.15.0"  # LTS "Lithium"
+
 default_install_hook_types: [pre-commit, pre-push]
 
 repos:
@@ -83,11 +94,26 @@ repos:
         entry: ./scripts/test-merge-queue-policy.py
         files: ^(\.github/workflows/.*\.ya?ml|configs/github/merge-queue-policy\.json|docs/ci/merge-queue\.md|scripts/test-merge-queue-policy\.py|justfile)$
         pass_filenames: false
+      - id: static-analysis-policy
+        name: "validate static-analysis placement and gating"
+        language: system
+        entry: ./scripts/test-static-analysis-policy.py
+        files: ^(\.github/workflows/.*\.ya?ml|cmake/StaticAnalyzers\.cmake|scripts/test-static-analysis-policy\.py|justfile|\.pre-commit-config\.yaml)$
+        pass_filenames: false
       - id: container-attestation
         name: "validate container SBOM/provenance attestation wiring"
         language: system
         entry: ./scripts/test-container-attestation.py
         files: ^(\.github/workflows/release\.yml|scripts/test-container-attestation\.py)$
+        pass_filenames: false
+      - id: branch-protection-policy
+        name: "validate branch-protection bypass-actor governance"
+        description: >
+          scripts/apply-branch-protection.sh must clear bypass_actors to []
+          and the Ruleset Audit workflow must fail on any bypass actor (#101).
+        language: system
+        entry: ./scripts/test-branch-protection-policy.py
+        files: ^(scripts/apply-branch-protection\.sh|scripts/test-branch-protection-policy\.py|\.github/workflows/ruleset-audit\.yml|CONTRIBUTING\.md)$
         pass_filenames: false
       - id: require-signed-commits
         name: "require gpg/ssh-signed commits on push"

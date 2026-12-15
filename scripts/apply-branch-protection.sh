@@ -2,6 +2,8 @@
 # Idempotent: on the homeric-main-baseline ruleset, sets the pull_request rule to
 #   required_approving_review_count = 1
 #   dismiss_stale_reviews_on_push   = true
+# and clears bypass_actors to [] so no actor (including repo admins) can
+# bypass the pull_request rule (#101).
 # Preserves all other rules (deletion, required_signatures, required_status_checks).
 # Requires: gh auth login with a token holding repo scope and admin rights.
 # Rollback: re-run after editing the two assignments below to the previous values
@@ -31,7 +33,8 @@ if [ "${PR_PARAMS_PRESENT}" != "object" ]; then
   exit 1
 fi
 
-# Build the PUT payload: take current ruleset, patch pull_request rule in-place.
+# Build the PUT payload: take current ruleset, patch pull_request rule in-place,
+# and force bypass_actors=[] to remove the repo-admin bypass (issue #101).
 # with_entries drops top-level null values (e.g. absent bypass_actors) so they
 # are omitted from the PUT rather than sent as null.
 PAYLOAD=$(gh api "repos/${ORG}/${REPO}/rulesets/${RULESET_ID}" | jq '
@@ -42,6 +45,7 @@ PAYLOAD=$(gh api "repos/${ORG}/${REPO}/rulesets/${RULESET_ID}" | jq '
     else .
     end
   )
+  | .bypass_actors = []
   | {name, target, enforcement, conditions, rules, bypass_actors}
   | with_entries(select(.value != null))
 ')
@@ -68,3 +72,14 @@ if [ "${DISMISS}" != "true" ]; then
 fi
 
 echo "OK: pull_request rule confirms required_approving_review_count=1, dismiss_stale_reviews_on_push=true on '${RULESET_NAME}'"
+
+# Verify bypass_actors is empty (issue #101).
+BYPASS_LEN=$(gh api "repos/${ORG}/${REPO}/rulesets/${RULESET_ID}" \
+  --jq '.bypass_actors | length')
+
+if [ "${BYPASS_LEN}" != "0" ]; then
+  echo "FAIL: bypass_actors length is '${BYPASS_LEN}', expected 0" >&2
+  exit 1
+fi
+
+echo "OK: bypass_actors=[] confirmed on '${RULESET_NAME}'"
