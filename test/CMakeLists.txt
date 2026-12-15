@@ -10,7 +10,8 @@ add_executable(${PROJECT_NAME}_tests
     src/test_http_client_retry_unit.cpp
     src/test_helpers_unit.cpp
     src/test_chaos_audit_unit.cpp
-    src/test_http_client_timeout_unit.cpp)
+    src/test_http_client_timeout_unit.cpp
+    src/test_subject_filter_unit.cpp)
 
 target_compile_features(${PROJECT_NAME}_tests PRIVATE cxx_std_20)
 set_target_properties(${PROJECT_NAME}_tests PROPERTIES CXX_EXTENSIONS OFF)
@@ -85,6 +86,8 @@ foreach(_t IN LISTS _charybdis_partitioned_tests)
   endif()
 endforeach()
 
+
+
 gtest_discover_tests(${PROJECT_NAME}_integration_tests
     TEST_SUFFIX .nats
     EXTRA_ARGS "--gtest_filter=-${_charybdis_supervisor_filter}:${_charybdis_myrmidon_filter}:${_charybdis_latency_filter}"
@@ -119,3 +122,29 @@ gtest_discover_tests(${PROJECT_NAME}_integration_tests
     TEST_SUFFIX .latency
     EXTRA_ARGS "--gtest_filter=${_charybdis_latency_filter}"
     PROPERTIES LABELS "REQUIRES_NATS;REQUIRES_LATENCY_PROBE")
+
+
+# ── Filter-match guards (offline, always runnable) ───────────────────────────
+# The hardcoded gtest filters above must match ≥1 discovered test name. TEST_F
+# macros inside `namespace charybdis { ... }` register the literal Suite.Test
+# string regardless of the enclosing namespace, but any future rename that
+# desyncs a filter would silently create an empty ctest partition. These guards
+# run `--gtest_list_tests` (no network I/O) and fail if the expected test name
+# is missing. No LABELS property: they run in every preset.
+add_test(NAME test_filter_matches.supervisor
+    COMMAND ${PROJECT_NAME}_integration_tests
+        --gtest_list_tests --gtest_filter=${_charybdis_supervisor_filter})
+set_tests_properties(test_filter_matches.supervisor PROPERTIES
+    PASS_REGULAR_EXPRESSION "R03KillServiceHealthDegrades")
+
+add_test(NAME test_filter_matches.myrmidon
+    COMMAND ${PROJECT_NAME}_integration_tests
+        --gtest_list_tests --gtest_filter=${_charybdis_myrmidon_filter})
+set_tests_properties(test_filter_matches.myrmidon PROPERTIES
+    PASS_REGULAR_EXPRESSION "R04QueueStarveConsumerStalls")
+
+add_test(NAME test_filter_matches.latency
+    COMMAND ${PROJECT_NAME}_integration_tests
+        --gtest_list_tests --gtest_filter=${_charybdis_latency_filter})
+set_tests_properties(test_filter_matches.latency PROPERTIES
+    PASS_REGULAR_EXPRESSION "R02LatencyInjectionSlowResponse")
