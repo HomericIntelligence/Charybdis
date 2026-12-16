@@ -177,17 +177,30 @@ HttpTestClient::HttpTestClient(const std::string& base_url, RetryPolicy retry,
     throw std::runtime_error("HttpTestClient: read_timeout_sec must be >= 0, got " +
                              std::to_string(timeouts_.read_timeout_sec));
   }
-  // Parse "http://host:port" into host and port
-  const std::regex url_re(R"(https?://([^:]+):(\d+))");
+  // Parse "http(s)://host[:port][/path]" into host and port. Port defaults to
+  // 80 (http) or 443 (https) when omitted; any path/query suffix is ignored
+  // because httplib::Client only needs host and port.
+  const std::regex url_re(R"((https?)://([^:/?#]+)(?::([1-9]\d{0,4}|0))?(?:[/?#].*)?)");
+  // Matches any http(s)://-prefixed string so malformed URLs are rejected rather
+  // than silently falling back to localhost:8080 (issue #137).
+  const std::regex malformed_http_re(R"(https?://.*)");
   // NOLINTNEXTLINE(misc-const-correctness) — mutated as regex_match output parameter
   std::smatch match = {};
   if (std::regex_match(base_url, match, url_re)) {
-    host_ = match[1].str();
-    port_ = detail::parse_port(match[2].str());
-    if (port_ < 1 || port_ > 65535) {
-      throw std::runtime_error("HttpTestClient: port out of valid range [1,65535]: " +
-                               match[2].str());
+    host_ = match[2].str();
+    if (match[3].matched) {
+      port_ = detail::parse_port(match[3].str());
+      if (port_ < 1 || port_ > 65535) {
+        throw std::runtime_error("HttpTestClient: port out of valid range [1,65535]: " +
+                                 match[3].str());
+      }
+    } else {
+      port_ = (match[1].str() == "https") ? 443 : 80;
     }
+  } else if (std::regex_match(base_url, malformed_http_re)) {
+    // Looks like an HTTP URL but is malformed (e.g. empty host) — throwing is
+    // better than silently connecting to the wrong endpoint (issue #137).
+    throw std::runtime_error("HttpTestClient: unparseable HTTP URL: " + base_url);
   } else {
     host_ = "localhost";
     port_ = 8080;
