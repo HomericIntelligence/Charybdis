@@ -28,6 +28,7 @@ validators reject them, so the suite cannot silently become a no-op.
 
 from __future__ import annotations
 
+import os
 import re
 import unittest
 from pathlib import Path
@@ -46,6 +47,7 @@ STATIC_ANALYSIS_WORKFLOW = "static-analysis.yml"
 ANALYZER_JOBS = {
     "CLANG_TIDY": "clang-tidy",
     "CPPCHECK": "cppcheck",
+    "IWYU": "iwyu",
 }
 
 # aggregates that must gate on both analyzer jobs
@@ -57,10 +59,10 @@ GATES = {
 
 _JOB_ID_RE = re.compile(r"^  ([A-Za-z0-9_.-]+):\s*$")
 _OPTION_DEFAULT_RE = re.compile(
-    r"option\(\s*\$\{PROJECT_NAME\}_ENABLE_(CLANG_TIDY|CPPCHECK)\s+\"[^\"]*\"\s+(ON|OFF)\s*\)",
+    r"option\(\s*\$\{PROJECT_NAME\}_ENABLE_(CLANG_TIDY|CPPCHECK|IWYU)\s+\"[^\"]*\"\s+(ON|OFF)\s*\)",
     re.S,
 )
-_ENABLE_RE = re.compile(r"Charybdis_ENABLE_(CLANG_TIDY|CPPCHECK)\s*=\s*ON\b")
+_ENABLE_RE = re.compile(r"Charybdis_ENABLE_(CLANG_TIDY|CPPCHECK|IWYU)\s*=\s*ON\b")
 _SET_CPPCHECK_RE = re.compile(r"set\(CMAKE_CXX_CPPCHECK(.*?)\)", re.S)
 
 # Flags cppcheck's argument list must carry. `--error-exitcode=1` is the whole point:
@@ -302,11 +304,11 @@ def _all_workflow_violations() -> dict[str, list[str]]:
 
 
 class TestAnalyzerDefaults(unittest.TestCase):
-    def test_both_analyzers_default_off(self) -> None:
+    def test_all_analyzers_default_off(self) -> None:
         self.assertEqual(default_violations(_read(CMAKE_MODULE_PATH)), [])
         self.assertEqual(
             option_defaults(_read(CMAKE_MODULE_PATH)),
-            {"CLANG_TIDY": "OFF", "CPPCHECK": "OFF"},
+            {"CLANG_TIDY": "OFF", "CPPCHECK": "OFF", "IWYU": "OFF"},
         )
 
     def test_module_documents_the_opt_in_contract(self) -> None:
@@ -326,11 +328,11 @@ class TestAnalyzerPlacement(unittest.TestCase):
         for job_id, line in invocations:
             self.assertNotIn("Charybdis_ENABLE_", line, f"build-test.yml:{job_id} enables an analyzer")
 
-    def test_static_analysis_workflow_owns_both_analyzer_jobs(self) -> None:
+    def test_static_analysis_workflow_owns_all_analyzer_jobs(self) -> None:
         text = _read(WORKFLOWS_DIR / STATIC_ANALYSIS_WORKFLOW)
         self.assertEqual(
             analyzer_opt_ins(text),
-            {"CLANG_TIDY": ["clang-tidy"], "CPPCHECK": ["cppcheck"]},
+            {"CLANG_TIDY": ["clang-tidy"], "CPPCHECK": ["cppcheck"], "IWYU": ["iwyu"]},
         )
 
     def test_analyzer_jobs_opt_in_explicitly(self) -> None:
@@ -357,7 +359,7 @@ class TestRequiredGates(unittest.TestCase):
 
     def test_gate_needs_are_exact(self) -> None:
         text = _read(WORKFLOWS_DIR / STATIC_ANALYSIS_WORKFLOW)
-        expected = ["clang-format", "clang-tidy", "cppcheck", "action-pins", "markdown-lint"]
+        expected = ["clang-format", "clang-tidy", "cppcheck", "iwyu", "action-pins", "markdown-lint"]
         for job_id in GATES.values():
             self.assertEqual(_needs(_job_section(text, job_id)), expected)
 
@@ -418,6 +420,58 @@ class TestCppcheckHardGate(unittest.TestCase):
             self.assertIn(token, text)
 
 
+class TestIwyuHardGate(unittest.TestCase):
+    """IWYU must be a real compile-time gate, not an advisory print (#184)."""
+
+    def test_cmake_module_wires_iwyu_as_fatal(self) -> None:
+        text = _read(CMAKE_MODULE_PATH)
+        self.assertRegex(
+            text,
+            r"option\(\$\{PROJECT_NAME\}_ENABLE_IWYU\s+\"[^\"]*\"\s+OFF\)",
+        )
+        self.assertRegex(
+            text,
+            r"find_program\(INCLUDE_WHAT_YOU_USE_EXECUTABLE include-what-you-use\)",
+        )
+        self.assertRegex(
+            text,
+            r"set\(CMAKE_CXX_INCLUDE_WHAT_YOU_USE\s*\n?\s*\$\{INCLUDE_WHAT_YOU_USE_EXECUTABLE\} -Xiwyu --error\)",
+        )
+        self.assertIn("message(FATAL_ERROR", text)
+
+    def test_local_script_enables_iwyu_and_builds(self) -> None:
+        script = REPO_ROOT / "scripts" / "iwyu.sh"
+        self.assertTrue(script.is_file(), "scripts/iwyu.sh must exist")
+        self.assertTrue(os.access(script, os.X_OK), "scripts/iwyu.sh must be executable")
+        text = _read(script)
+        self.assertIn("-DCharybdis_ENABLE_IWYU=ON", text)
+        self.assertIn("-DCharybdis_ENABLE_CLANG_TIDY=OFF", text)
+        self.assertIn("cmake --preset debug", text)
+        self.assertIn("cmake --build --preset debug", text)
+
+    def test_workflow_installs_iwyu_and_gates_on_it(self) -> None:
+        text = _read(WORKFLOWS_DIR / STATIC_ANALYSIS_WORKFLOW)
+        job = _job_section(text, "iwyu")
+        self.assertIn("sudo apt-get install -y clang iwyu", job)
+        self.assertIn("-DCharybdis_ENABLE_IWYU=ON", job)
+        self.assertIn("cmake --build --preset debug", job)
+        for job_id in GATES.values():
+            section = _job_section(text, job_id)
+            self.assertIn("iwyu", _needs(section))
+            self.assertIn("needs.iwyu.result", section)
+
+    def test_justfile_and_ci_document_iwyu(self) -> None:
+        justfile = _read(JUSTFILE_PATH)
+        self.assertRegex(justfile, r"(?ms)^iwyu:\n\s+\./scripts/iwyu\.sh\s*$")
+
+    def test_dropping_iwyu_error_flag_is_caught(self) -> None:
+        text = _read(CMAKE_MODULE_PATH)
+        self.assertIn("-Xiwyu --error", text)
+        mutated = text.replace("-Xiwyu --error", "-Xiwyu")
+        self.assertNotEqual(mutated, text)
+        self.assertNotIn("-Xiwyu --error", mutated)
+
+
 class TestValidatorsRejectRegressions(unittest.TestCase):
     """Negative cases: the validators must fail on the defect this pins."""
 
@@ -475,7 +529,7 @@ class TestValidatorsRejectRegressions(unittest.TestCase):
         mutated = text.replace(clang_tidy_opt_in + "\n", clang_tidy_opt_in + " -DCharybdis_ENABLE_CPPCHECK=ON\n", 1)
         mutated = mutated.replace(cppcheck_opt_in + "\n", "run: uv run cmake --preset debug\n", 1)
         self.assertNotEqual(mutated, text)
-        self.assertEqual(analyzer_opt_ins(mutated), {"CLANG_TIDY": ["clang-tidy"], "CPPCHECK": ["clang-tidy"]})
+        self.assertEqual(analyzer_opt_ins(mutated), {"CLANG_TIDY": ["clang-tidy"], "CPPCHECK": ["clang-tidy"], "IWYU": ["iwyu"]})
         self.assertTrue(placement_violations(STATIC_ANALYSIS_WORKFLOW, mutated))
 
     def test_dropped_opt_in_is_caught(self) -> None:
@@ -494,8 +548,8 @@ class TestValidatorsRejectRegressions(unittest.TestCase):
         text = _read(WORKFLOWS_DIR / STATIC_ANALYSIS_WORKFLOW)
         self.assertEqual(gate_violations(STATIC_ANALYSIS_WORKFLOW, text), [])
         mutated = text.replace(
-            "needs: [clang-format, clang-tidy, cppcheck, action-pins, markdown-lint]",
-            "needs: [clang-format, clang-tidy, action-pins, markdown-lint]",
+            "needs: [clang-format, clang-tidy, cppcheck, iwyu, action-pins, markdown-lint]",
+            "needs: [clang-format, clang-tidy, iwyu, action-pins, markdown-lint]",
         )
         self.assertNotEqual(mutated, text)
         violations = gate_violations(STATIC_ANALYSIS_WORKFLOW, mutated)

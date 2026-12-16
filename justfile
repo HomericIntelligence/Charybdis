@@ -34,6 +34,10 @@ test-mock:
 lint:
   ./scripts/lint.sh
 
+# Run include-what-you-use over every translation unit (#184)
+iwyu:
+  ./scripts/iwyu.sh
+
 # Verify every `uses:` in workflows/composite-actions is SHA-pinned (#65)
 check-action-pins:
   ./scripts/check-action-pins.sh

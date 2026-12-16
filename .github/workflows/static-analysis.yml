@@ -54,6 +54,33 @@ jobs:
       - name: Build
         run: uv run cmake --build --preset debug
 
+  # iwyu: compile-time include-what-you-use gate (#184). Mirrors clang-tidy's
+  # install/configure pattern; -Xiwyu --error in cmake/StaticAnalyzers.cmake
+  # makes every IWYU suggestion a fatal build failure.
+  iwyu:
+    name: iwyu
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Setup uv
+        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e  # v10.3.2
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        run: |
+          uv sync --locked
+          sudo apt-get update
+          sudo apt-get install -y clang iwyu
+      - name: Install Conan dependencies
+        uses: ./.github/actions/conan-install
+        with:
+          build_type: debug
+          compiler: clang
+      - name: Configure
+        run: CC=clang CXX=clang++ uv run cmake --preset debug -DCharybdis_ENABLE_CLANG_TIDY=OFF -DCharybdis_ENABLE_CPPCHECK=OFF -DCharybdis_ENABLE_IWYU=ON
+      - name: Build
+        run: uv run cmake --build --preset debug
+
   cppcheck:
     name: cppcheck
     runs-on: ubuntu-24.04
@@ -101,7 +128,7 @@ jobs:
   lint:
     name: lint
     runs-on: ubuntu-24.04
-    needs: [clang-format, clang-tidy, cppcheck, action-pins, markdown-lint]
+    needs: [clang-format, clang-tidy, cppcheck, iwyu, action-pins, markdown-lint]
     if: always()
     steps:
       - name: Check static analysis results
@@ -109,12 +136,14 @@ jobs:
           R_FMT: ${{ needs.clang-format.result }}
           R_TIDY: ${{ needs.clang-tidy.result }}
           R_CPPCHECK: ${{ needs.cppcheck.result }}
+          R_IWYU: ${{ needs.iwyu.result }}
           R_PINS: ${{ needs.action-pins.result }}
           R_MD: ${{ needs.markdown-lint.result }}
         run: |
           if [ "${R_FMT}" != "success" ] || \
              [ "${R_TIDY}" != "success" ] || \
              [ "${R_CPPCHECK}" != "success" ] || \
+             [ "${R_IWYU}" != "success" ] || \
              [ "${R_PINS}" != "success" ] || \
              [ "${R_MD}" != "success" ]; then
             echo "Static analysis failed"
@@ -125,7 +154,7 @@ jobs:
   check-all:
     name: All Static Analysis Checks
     runs-on: ubuntu-24.04
-    needs: [clang-format, clang-tidy, cppcheck, action-pins, markdown-lint]
+    needs: [clang-format, clang-tidy, cppcheck, iwyu, action-pins, markdown-lint]
     if: always()
     steps:
       - name: Check all jobs passed
@@ -133,12 +162,14 @@ jobs:
           R_FMT: ${{ needs.clang-format.result }}
           R_TIDY: ${{ needs.clang-tidy.result }}
           R_CPPCHECK: ${{ needs.cppcheck.result }}
+          R_IWYU: ${{ needs.iwyu.result }}
           R_PINS: ${{ needs.action-pins.result }}
           R_MD: ${{ needs.markdown-lint.result }}
         run: |
           if [ "$R_FMT" != "success" ] || \
              [ "$R_TIDY" != "success" ] || \
              [ "$R_CPPCHECK" != "success" ] || \
+             [ "$R_IWYU" != "success" ] || \
              [ "$R_PINS" != "success" ] || \
              [ "$R_MD" != "success" ]; then
             echo "Static analysis failed"; exit 1

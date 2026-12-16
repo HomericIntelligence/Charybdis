@@ -1,4 +1,4 @@
-# Both analyzers default OFF and are enforced solely by the dedicated "Static
+# All analyzers default OFF and are enforced solely by the dedicated "Static
 # Analysis" workflow (.github/workflows/static-analysis.yml), whose jobs opt in
 # explicitly with -DCharybdis_ENABLE_<TOOL>=ON.
 #
@@ -10,10 +10,11 @@
 # Agamemnon #515/#516, where the duplicate cost pinned every matrix job at its
 # 30-minute timeout-minutes cap. See #373.
 #
-# scripts/test-static-analysis-policy.py fails if either default flips back, or
+# scripts/test-static-analysis-policy.py fails if any default flips back, or
 # if a build configuration other than the Static Analysis workflow opts in.
 option(${PROJECT_NAME}_ENABLE_CLANG_TIDY "Run clang-tidy during compilation (opt-in; Static Analysis workflow only)" OFF)
 option(${PROJECT_NAME}_ENABLE_CPPCHECK "Run cppcheck during compilation (opt-in; Static Analysis workflow only)" OFF)
+option(${PROJECT_NAME}_ENABLE_IWYU "Run include-what-you-use during compilation (opt-in; Static Analysis workflow only)" OFF)
 option(CHARYBDIS_CLANGTIDY_ALLOW_BROKEN_SYSROOT
        "When ON, downgrade conda sysroot probe failures from FATAL_ERROR to WARNING (see issue #84)"
        OFF)
@@ -142,6 +143,19 @@ if(${PROJECT_NAME}_ENABLE_CLANG_TIDY)
     set(CMAKE_CXX_CLANG_TIDY ${CLANGTIDY} ${_clangtidy_extra_args})
   else()
     message(WARNING "clang-tidy not found")
+  endif()
+endif()
+
+if(${PROJECT_NAME}_ENABLE_IWYU)
+  find_program(INCLUDE_WHAT_YOU_USE_EXECUTABLE include-what-you-use)
+  if(INCLUDE_WHAT_YOU_USE_EXECUTABLE)
+    # -Xiwyu --error turns any include-what-you-use suggestion into a hard
+    # compile failure, so the required `lint` aggregate is a real gate (#184).
+    set(CMAKE_CXX_INCLUDE_WHAT_YOU_USE
+        ${INCLUDE_WHAT_YOU_USE_EXECUTABLE} -Xiwyu --error)
+  else()
+    message(FATAL_ERROR
+      "Charybdis_ENABLE_IWYU=ON but include-what-you-use was not found")
   endif()
 endif()
 
