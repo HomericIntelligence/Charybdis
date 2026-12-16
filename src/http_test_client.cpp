@@ -18,17 +18,6 @@ namespace charybdis {
 
 namespace {
 
-nlohmann::json parse_body(const httplib::Response& res) {
-  if (res.body.size() > HttpTestClient::kMaxBodyBytes) {
-    return {{"error", "response_too_large"}};
-  }
-  try {
-    return nlohmann::json::parse(res.body);
-  } catch (...) {
-    return {{"raw", res.body}};
-  }
-}
-
 /// Extracts the optional string `subject` field from a queue-starve body.
 /// Returns the empty string when the field is absent or not a string.
 std::string queue_starve_subject(const nlohmann::json& body) {
@@ -176,17 +165,30 @@ HttpTestClient::HttpTestClient(const std::string& base_url, RetryPolicy retry,
     throw std::runtime_error("HttpTestClient: read_timeout_sec must be >= 0, got " +
                              std::to_string(timeouts_.read_timeout_sec));
   }
-  // Parse "http://host:port" into host and port
-  const std::regex url_re(R"(https?://([^:]+):(\d+))");
+  // Parse "http(s)://host[:port][/path]" into host and port. Port defaults to
+  // 80 (http) or 443 (https) when omitted; any path/query suffix is ignored
+  // because httplib::Client only needs host and port.
+  const std::regex url_re(R"((https?)://([^:/?#]+)(?::([1-9]\d{0,4}|0))?(?:[/?#].*)?)");
+  // Matches any http(s)://-prefixed string so malformed URLs are rejected rather
+  // than silently falling back to localhost:8080 (issue #137).
+  const std::regex malformed_http_re(R"(https?://.*)");
   // NOLINTNEXTLINE(misc-const-correctness) — mutated as regex_match output parameter
   std::smatch match = {};
   if (std::regex_match(base_url, match, url_re)) {
-    host_ = match[1].str();
-    port_ = detail::parse_port(match[2].str());
-    if (port_ < 1 || port_ > 65535) {
-      throw std::runtime_error("HttpTestClient: port out of valid range [1,65535]: " +
-                               match[2].str());
+    host_ = match[2].str();
+    if (match[3].matched) {
+      port_ = detail::parse_port(match[3].str());
+      if (port_ < 1 || port_ > 65535) {
+        throw std::runtime_error("HttpTestClient: port out of valid range [1,65535]: " +
+                                 match[3].str());
+      }
+    } else {
+      port_ = (match[1].str() == "https") ? 443 : 80;
     }
+  } else if (std::regex_match(base_url, malformed_http_re)) {
+    // Looks like an HTTP URL but is malformed (e.g. empty host) — throwing is
+    // better than silently connecting to the wrong endpoint (issue #137).
+    throw std::runtime_error("HttpTestClient: unparseable HTTP URL: " + base_url);
   } else {
     host_ = "localhost";
     port_ = 8080;
@@ -197,6 +199,17 @@ HttpTestClient::HttpTestClient(const std::string& base_url, RetryPolicy retry,
 }
 
 HttpTestClient::~HttpTestClient() = default;
+
+nlohmann::json HttpTestClient::parse_response(const httplib::Response& res) {
+  if (res.body.size() > kMaxBodyBytes) {
+    return {{"error", "response_too_large"}};
+  }
+  try {
+    return nlohmann::json::parse(res.body);
+  } catch (...) {
+    return {{"raw", res.body}};
+  }
+}
 
 /// Apply the retry-with-backoff envelope around an httplib call.
 /// `func` must be invocable and return an `httplib::Result`. A `nullptr`-like
@@ -217,7 +230,7 @@ HttpTestClient::Response HttpTestClient::run_with_retry(const RetryPolicy& polic
     auto res = func();
     if (res) {
       breaker.record_success();
-      return {res->status, parse_body(*res)};
+      return {res->status, parse_response(*res)};
     }
 
     breaker.record_failure();

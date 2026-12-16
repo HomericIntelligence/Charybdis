@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
+### Fixed
 
 - `ci(iwyu)`: add a required include-what-you-use gate (`Charybdis_ENABLE_IWYU`,
   `scripts/iwyu.sh`, and an `iwyu` job in the Static Analysis workflow wired into
@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   targets (default `hi.test.`, overridable via `CHARYBDIS_SUBJECT_PREFIX`; disable with
   `CHARYBDIS_SUBJECT_FILTER_DISABLED=1`). Rejections fail fast before any HTTP call and
   are recorded as `action: "filter_reject"` audit records (issue #179, follow-up from #32).
+- `chore(iwyu)`: add missing explicit `#include` directives surfaced by an
+  include-what-you-use audit of all `src/` and `test/src` translation units
+  and the public headers (`<cstddef>` in `http_test_client.hpp`,
+  `<string_view>` in `main.cpp`, `<memory>`/`<system_error>`/`<tuple>` in test
+  sources) so no code relies on transitive standard-library inclusion (#183).
 
 ### Changed
 

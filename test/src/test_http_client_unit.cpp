@@ -34,30 +34,76 @@ namespace charybdis {
 TEST(HttpTestClientUnit, ValidUrlParsingRefused) {
   // Port 1 gives immediate ECONNREFUSED — exercises the parsed-URL code path.
   HttpTestClient client("http://127.0.0.1:1");
+  EXPECT_EQ(client.test_host(), "127.0.0.1");
+  EXPECT_EQ(client.test_port(), 1);
   EXPECT_FALSE(client.is_healthy());
 }
 
-TEST(HttpTestClientUnit, MalformedUrlFallsBackToDefaults) {
-  // A URL that doesn't match the regex exercises the else branch in the
-  // constructor. Falls back to host=localhost, port=8080.
-  // On a CI runner nothing listens on 8080, so is_healthy() returns false.
-  HttpTestClient client("not-a-url");
-  EXPECT_FALSE(client.is_healthy());
+TEST(HttpTestClientUnit, NonHttpStringFallsBackToDefaults) {
+  // A string with no http(s):// scheme keeps the legacy fallback contract.
+  const HttpTestClient client("not-a-url");
+  EXPECT_EQ(client.test_host(), "localhost");
+  EXPECT_EQ(client.test_port(), 8080);
 }
 
 TEST(HttpTestClientUnit, HttpsUrlParsing) {
   // The regex also handles https://; port 1 gives immediate refusal.
   HttpTestClient client("https://127.0.0.1:1");
+  EXPECT_EQ(client.test_host(), "127.0.0.1");
+  EXPECT_EQ(client.test_port(), 1);
   EXPECT_FALSE(client.is_healthy());
 }
 
-TEST(HttpTestClientUnit, OutOfRangePortThrows) {
-  // 11-digit value overflows int — stoi throws std::out_of_range, rethrown as
-  // std::runtime_error. The temporary below IS the expression under test:
-  // cppcheck's googletest.cfg expands EXPECT_THROW to try{code;}catch(e){},
-  // which discards any nameable object, so the finding is an artefact.
+TEST(HttpTestClientUnit, NoPortHttpDefaultsTo80) {
+  const HttpTestClient client("http://example.test");
+  EXPECT_EQ(client.test_host(), "example.test");
+  EXPECT_EQ(client.test_port(), 80);
+}
+
+TEST(HttpTestClientUnit, NoPortHttpsDefaultsTo443) {
+  const HttpTestClient client("https://example.test");
+  EXPECT_EQ(client.test_host(), "example.test");
+  EXPECT_EQ(client.test_port(), 443);
+}
+
+TEST(HttpTestClientUnit, NoPortWithPathDefaultsTo80) {
+  // The motivating example from issue #137: previously fell back to
+  // localhost:8080 silently.
+  const HttpTestClient client("http://example.test/some/path?q=1");
+  EXPECT_EQ(client.test_host(), "example.test");
+  EXPECT_EQ(client.test_port(), 80);
+}
+
+TEST(HttpTestClientUnit, ExplicitPortWithPathParses) {
+  const HttpTestClient client("http://example.test:9090/health");
+  EXPECT_EQ(client.test_host(), "example.test");
+  EXPECT_EQ(client.test_port(), 9090);
+}
+
+TEST(HttpTestClientUnit, MalformedHttpUrlThrows) {
+  // HTTP-looking but unparseable URLs must throw, not silently fall back.
+  EXPECT_THROW((void)HttpTestClient("http://"), std::runtime_error);
+  EXPECT_THROW((void)HttpTestClient("http://:8080"), std::runtime_error);
+  EXPECT_THROW((void)HttpTestClient("https://"), std::runtime_error);
+}
+
+TEST(HttpTestClientUnit, OverflowingDigitPortThrows) {
+  // The anchored port grammar rejects values wider than 5 digits; the URL is
+  // treated as malformed and throws instead of falling back to localhost:8080.
   // cppcheck-suppress unusedScopedObject
   EXPECT_THROW(HttpTestClient("http://127.0.0.1:99999999999"), std::runtime_error);
+}
+
+TEST(HttpTestClientUnit, LeadingZeroPortThrows) {
+  // ":080" is rejected by the anchored port grammar rather than parsed as 80.
+  // cppcheck-suppress unusedScopedObject
+  EXPECT_THROW(HttpTestClient("http://127.0.0.1:080"), std::runtime_error);
+}
+
+TEST(HttpTestClientUnit, ZeroPortThrows) {
+  // ":0" matches the grammar and is rejected by the [1,65535] range guard.
+  // cppcheck-suppress unusedScopedObject
+  EXPECT_THROW(HttpTestClient("http://127.0.0.1:0"), std::runtime_error);
 }
 
 TEST(HttpTestClientUnit, OutOfValidPortRangeThrows) {
@@ -197,6 +243,14 @@ class MockServer {
       res.set_content("not-json", "text/plain");
     });
 
+    svr_.Delete("/v1/text", [](const httplib::Request& /*req*/, httplib::Response& res) {
+      res.set_content("not-json", "text/plain");
+    });
+
+    svr_.Post("/v1/text", [](const httplib::Request& /*req*/, httplib::Response& res) {
+      res.set_content("not-json", "text/plain");
+    });
+
     svr_.Post("/v1/echo", [](const httplib::Request& req, httplib::Response& res) {
       res.set_content(req.body, "application/json");
     });
@@ -306,6 +360,20 @@ TEST_F(HttpTestClientOnline, GetHandlesNonJsonBody) {
   EXPECT_TRUE(body.contains("raw"));
 }
 
+TEST_F(HttpTestClientOnline, DelHandlesNonJsonBody) {
+  auto [status, body] = client_->del("/v1/text");
+  (void)status;
+  EXPECT_EQ(status, 200);
+  EXPECT_TRUE(body.contains("raw"));
+}
+
+TEST_F(HttpTestClientOnline, PostRawHandlesNonJsonBody) {
+  auto [status, body] = client_->post_raw("/v1/text", "payload", "text/plain");
+  (void)status;
+  EXPECT_EQ(status, 200);
+  EXPECT_TRUE(body.contains("raw"));
+}
+
 TEST_F(HttpTestClientOnline, PostSendsJsonBody) {
   const nlohmann::json payload = {{"ping", "pong"}};
   auto [status, body] = client_->post("/v1/echo", payload);
@@ -327,28 +395,27 @@ TEST_F(HttpTestClientOnline, DelParsesJsonResponse) {
 }
 
 TEST_F(HttpTestClientOnline, GetRejectsOversizedBody) {
-  [[maybe_unused]] auto [status, body] = client_->get("/v1/oversized");
-  (void)status;
-  EXPECT_EQ(body.value("error", ""), "response_too_large");
+  const auto resp = client_->get("/v1/oversized");
+  EXPECT_EQ(resp.body.value("error", ""), "response_too_large");
+  EXPECT_NE(resp.status, 0);
 }
 
 TEST_F(HttpTestClientOnline, PostRejectsOversizedBody) {
-  [[maybe_unused]] auto [status, body] = client_->post("/v1/oversized-echo", {{"x", 1}});
-  (void)status;
-  EXPECT_EQ(body.value("error", ""), "response_too_large");
+  const auto resp = client_->post("/v1/oversized-echo", {{"x", 1}});
+  EXPECT_EQ(resp.body.value("error", ""), "response_too_large");
+  EXPECT_NE(resp.status, 0);
 }
 
 TEST_F(HttpTestClientOnline, PostRawRejectsOversizedBody) {
-  [[maybe_unused]] auto [status, body] =
-      client_->post_raw("/v1/oversized-echo", R"({"x":1})", "application/json");
-  (void)status;
-  EXPECT_EQ(body.value("error", ""), "response_too_large");
+  const auto resp = client_->post_raw("/v1/oversized-echo", R"({"x":1})", "application/json");
+  EXPECT_EQ(resp.body.value("error", ""), "response_too_large");
+  EXPECT_NE(resp.status, 0);
 }
 
 TEST_F(HttpTestClientOnline, DelRejectsOversizedBody) {
-  [[maybe_unused]] auto [status, body] = client_->del("/v1/oversized");
-  (void)status;
-  EXPECT_EQ(body.value("error", ""), "response_too_large");
+  const auto resp = client_->del("/v1/oversized");
+  EXPECT_EQ(resp.body.value("error", ""), "response_too_large");
+  EXPECT_NE(resp.status, 0);
 }
 
 TEST_F(HttpTestClientOnline, BoundaryBodyNotRejected) {
@@ -374,16 +441,13 @@ TEST_F(HttpTestClientOnline, ClientPointerStableAcrossGetPostDel) {
   const httplib::Client* before = client_->test_client_ptr();
   ASSERT_NE(before, nullptr);
 
-  auto [gs, gb] = client_->get("/v1/json");
-  EXPECT_EQ(gs, 200);
+  EXPECT_EQ(client_->get("/v1/json").status, 200);
   EXPECT_EQ(client_->test_client_ptr(), before);
 
-  auto [ps, pb] = client_->post("/v1/echo", {{"k", "v"}});
-  EXPECT_EQ(ps, 200);
+  EXPECT_EQ(client_->post("/v1/echo", {{"k", "v"}}).status, 200);
   EXPECT_EQ(client_->test_client_ptr(), before);
 
-  auto [ds, db] = client_->del("/v1/item");
-  EXPECT_EQ(ds, 200);
+  EXPECT_EQ(client_->del("/v1/item").status, 200);
   EXPECT_EQ(client_->test_client_ptr(), before);
 }
 

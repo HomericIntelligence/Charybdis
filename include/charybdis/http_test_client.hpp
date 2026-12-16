@@ -10,6 +10,7 @@
 
 namespace httplib {
 class Client;
+struct Response;
 }  // namespace httplib
 
 namespace charybdis {
@@ -166,6 +167,11 @@ class HttpTestClient {
   /// The pointer must not be used to mutate `client_`'s ownership.
   [[nodiscard]] const httplib::Client* test_client_ptr() const { return client_.get(); }
 
+  /// Test-only accessors for the parsed host/port (issue #137). Let unit tests
+  /// assert URL-parsing results deterministically, without a live connection.
+  [[nodiscard]] const std::string& test_host() const { return host_; }
+  [[nodiscard]] int test_port() const { return port_; }
+
   /// Test-only circuit-breaker state. CLOSED is the normal pass-through state.
   enum class BreakerState : std::uint8_t { kClosed, kOpen, kHalfOpen };
 
@@ -191,6 +197,14 @@ class HttpTestClient {
   /// private static so it can refer to the private `CircuitBreaker` type.
   template <typename Fn>
   static Response run_with_retry(const RetryPolicy& policy, CircuitBreaker& breaker, Fn func);
+
+  /// Internal: single home for response-body handling (issue #142) — size guard
+  /// against `kMaxBodyBytes`, then JSON parse, wrapping non-JSON bodies as
+  /// `{"raw": <body>}`. Takes `httplib::Response` (not `httplib::Result`):
+  /// null results are the retry loop's transient-failure signal and never
+  /// reach parsing. Future changes (raising the cap, adding metrics) go here.
+  /// Spelled `httplib::Response` because this class nests its own `Response`.
+  static nlohmann::json parse_response(const httplib::Response& res);
 };
 
 }  // namespace charybdis

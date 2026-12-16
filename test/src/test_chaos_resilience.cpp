@@ -39,10 +39,57 @@ class ChaosResilienceTest : public ::testing::Test {
   }
 
   void TearDown() override {
-    for (const auto& fault_id : injected_ids_) {
+    if (injected_ids_.empty()) {
+      return;
+    }
+
+    // Snapshot our IDs; foreign faults from concurrent runs are intentionally
+    // ignored — we only verify that *our* cleanup converged (issue #97).
+    const std::vector<std::string> ours = injected_ids_;
+    for (const auto& fault_id : ours) {
       std::ignore = client_->del("/v1/chaos/" + fault_id);
     }
     injected_ids_.clear();
+
+    // Poll GET /v1/chaos until none of our IDs remain listed. Re-issue DELETE
+    // for any still-listed ID so the mandatory cleanup is retried while
+    // polling. Non-200 or unreachable responses keep the poll going until the
+    // timeout rather than declaring premature success.
+    constexpr std::chrono::seconds kTeardownTimeout{10};
+    bool last_get_ok = false;
+    nlohmann::json last_body;
+    // NOLINTNEXTLINE(readability-implicit-bool-conversion)
+    const bool cleared = wait_until(
+        [&]() {
+          auto [status, body] = client_->get("/v1/chaos");
+          last_get_ok = status == 200;
+          if (!last_get_ok) {
+            return false;
+          }
+          last_body = body;
+          for (const auto& fault : body.value("faults", nlohmann::json::array())) {
+            const std::string fault_id = fault.value("id", "");
+            if (std::ranges::find(ours, fault_id) != ours.end()) {
+              std::ignore = client_->del("/v1/chaos/" + fault_id);
+            }
+          }
+          return !faults_contain_ids(body, ours);
+        },
+        kTeardownTimeout);
+
+    // Non-fatal: a leak must not abort remaining cleanup, but it must fail the
+    // test so a degraded baseline is never silently inherited by later tests.
+    if (!cleared) {
+      if (!last_get_ok) {
+        ADD_FAILURE() << "TearDown could not verify fault removal — /v1/chaos "
+                      << "unreachable for " << kTeardownTimeout.count() << "s; "
+                      << "tracked fault count: " << ours.size();
+      } else {
+        ADD_FAILURE() << "TearDown: GET /v1/chaos still lists faults from this " << "test after "
+                      << kTeardownTimeout.count()
+                      << "s — leaked fault may corrupt subsequent tests (issue #97)";
+      }
+    }
   }
 
   /// Inject a fault and track its ID for cleanup. Returns the fault response body.
@@ -234,9 +281,8 @@ TEST_F(ChaosResilienceTest, R04QueueStarveConsumerStalls) {
   // Assert effect: task stays pending during the starve window (poll for 3s)
   const bool advanced_while_starved = wait_until(
       [&]() {
-        [[maybe_unused]] auto [ts2, tasks] = client_->get("/v1/tasks");
-        (void)ts2;
-        const auto& task_list = tasks.value("tasks", nlohmann::json::array());
+        const auto resp = client_->get("/v1/tasks");
+        const auto& task_list = resp.body.value("tasks", nlohmann::json::array());
         const auto task_it =
             std::find_if(task_list.begin(), task_list.end(),
                          [&](const auto& task) { return task.value("id", "") == task_id; });
@@ -251,9 +297,8 @@ TEST_F(ChaosResilienceTest, R04QueueStarveConsumerStalls) {
   // Assert recovery: task now advances to completed within 10s
   const bool completed = wait_until(
       [&]() {
-        [[maybe_unused]] auto [ts3, tasks] = client_->get("/v1/tasks");
-        (void)ts3;
-        const auto& task_list = tasks.value("tasks", nlohmann::json::array());
+        const auto resp = client_->get("/v1/tasks");
+        const auto& task_list = resp.body.value("tasks", nlohmann::json::array());
         const auto task_it =
             std::find_if(task_list.begin(), task_list.end(),
                          [&](const auto& task) { return task.value("id", "") == task_id; });

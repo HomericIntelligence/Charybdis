@@ -359,7 +359,15 @@ class TestRequiredGates(unittest.TestCase):
 
     def test_gate_needs_are_exact(self) -> None:
         text = _read(WORKFLOWS_DIR / STATIC_ANALYSIS_WORKFLOW)
-        expected = ["clang-format", "clang-tidy", "cppcheck", "iwyu", "action-pins", "markdown-lint"]
+        expected = [
+            "clang-format",
+            "clang-tidy",
+            "cppcheck",
+            "iwyu",
+            "action-pins",
+            "markdown-lint",
+            "forbid-using-namespace",
+        ]
         for job_id in GATES.values():
             self.assertEqual(_needs(_job_section(text, job_id)), expected)
 
@@ -551,8 +559,8 @@ class TestValidatorsRejectRegressions(unittest.TestCase):
         text = _read(WORKFLOWS_DIR / STATIC_ANALYSIS_WORKFLOW)
         self.assertEqual(gate_violations(STATIC_ANALYSIS_WORKFLOW, text), [])
         mutated = text.replace(
-            "needs: [clang-format, clang-tidy, cppcheck, iwyu, action-pins, markdown-lint]",
-            "needs: [clang-format, clang-tidy, iwyu, action-pins, markdown-lint]",
+            "needs: [clang-format, clang-tidy, cppcheck, iwyu, action-pins, markdown-lint, forbid-using-namespace]",
+            "needs: [clang-format, clang-tidy, iwyu, action-pins, markdown-lint, forbid-using-namespace]",
         )
         self.assertNotEqual(mutated, text)
         violations = gate_violations(STATIC_ANALYSIS_WORKFLOW, mutated)
