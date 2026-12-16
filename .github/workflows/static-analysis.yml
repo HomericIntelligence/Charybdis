@@ -19,24 +19,13 @@ jobs:
       - name: Check formatting
         run: ./scripts/format.sh --check
 
-  # clang-tidy: static analysis only — sanitizers are intentionally NOT enabled
-  # here (no -DCharybdis_ENABLE_SANITIZERS=ON / -DCharybdis_ENABLE_TSAN=ON).
-  # Sanitizers are runtime instrumentation (cmake/Sanitizers.cmake adds
-  # -fsanitize=… to compile+link flags); this job runs clang-tidy as a per-TU
-  # front-end pass (CMAKE_CXX_CLANG_TIDY, cmake/StaticAnalyzers.cmake) and never
-  # executes the produced binaries, so the sanitizer runtime would only add
-  # build cost and extra apt deps (libasan8/libubsan1). ASAN and TSan are also
-  # mutually exclusive by design (Sanitizers.cmake:1-2), so "both" is not an
-  # option. Runtime sanitizer coverage lives in the dedicated Sanitizers
-  # workflow (.github/workflows/sanitizers.yml: asan + tsan presets, both with
-  # ctest actually running instrumented tests). Follow-up from #7 / #61.
   clang-tidy:
     name: clang-tidy
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Setup uv
-        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e  # v10.3.2
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
         with:
           enable-cache: true
       - name: Install dependencies
@@ -60,7 +49,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Setup uv
-        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e  # v10.3.2
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
         with:
           enable-cache: true
       - name: Install dependencies

@@ -350,18 +350,6 @@ PRs must pass these required checks before merge:
   token stay green — the pip-audit/Trivy gates still enforce CVE coverage.
 - **Container build + Trivy scan** — `container.yml` and the `release.yml` Trivy gate.
 
-#### Preset → workflow mapping
-
-| Preset    | Workflow                              | Notes                                            |
-|-----------|---------------------------------------|--------------------------------------------------|
-| `debug`   | `.github/workflows/build-test.yml`    | gcc + clang, fast PR feedback                    |
-| `release` | `.github/workflows/build-test.yml`    | gcc + clang                                      |
-| `asan`    | `.github/workflows/sanitizers.yml`    | gcc only; needs libasan8/libubsan1; 600s timeout |
-| `tsan`    | `.github/workflows/sanitizers.yml`    | gcc only; uses `tsan.supp`                       |
-
-The `asan` and `tsan` presets are intentionally **not** in the `build-test.yml`
-matrix — see issue #60 for the decision record.
-
 ## Release Process
 
 Releases are cut from `main` by tagging a semver `vX.Y.Z` tag. The release workflow
@@ -464,16 +452,6 @@ bash scripts/apply-branch-protection.sh
 A `403 Forbidden` response from the GitHub API means either the `repo` scope is missing
 or the authenticated user does not have org admin rights. Re-check the scopes with
 `gh auth status` and regenerate the token if needed.
-
-#### Governance: No Bypass Actors
-
-`scripts/apply-branch-protection.sh` resets `bypass_actors` to `[]` on every apply —
-no actor (including repository admins) can bypass the `pull_request` rule on the
-`homeric-main-baseline` ruleset (issue #101). Do **not** re-add bypass actors via the
-GitHub UI; the `Ruleset Audit` workflow (`.github/workflows/ruleset-audit.yml`) fails
-when any bypass actor is present, and the next run of `apply-branch-protection.sh`
-resets the field to `[]`. Reverting this behaviour requires the same elevated token
-documented above and is a governance decision, not a routine edit.
 
 ## Code of Conduct
 
