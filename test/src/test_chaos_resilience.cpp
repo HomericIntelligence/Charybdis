@@ -233,9 +233,8 @@ TEST_F(ChaosResilienceTest, R04QueueStarveConsumerStalls) {
   // Assert effect: task stays pending during the starve window (poll for 3s)
   const bool advanced_while_starved = wait_until(
       [&]() {
-        [[maybe_unused]] auto [ts2, tasks] = client_->get("/v1/tasks");
-        (void)ts2;
-        const auto& task_list = tasks.value("tasks", nlohmann::json::array());
+        const auto resp = client_->get("/v1/tasks");
+        const auto& task_list = resp.body.value("tasks", nlohmann::json::array());
         const auto task_it =
             std::find_if(task_list.begin(), task_list.end(),
                          [&](const auto& task) { return task.value("id", "") == task_id; });
@@ -250,9 +249,8 @@ TEST_F(ChaosResilienceTest, R04QueueStarveConsumerStalls) {
   // Assert recovery: task now advances to completed within 10s
   const bool completed = wait_until(
       [&]() {
-        [[maybe_unused]] auto [ts3, tasks] = client_->get("/v1/tasks");
-        (void)ts3;
-        const auto& task_list = tasks.value("tasks", nlohmann::json::array());
+        const auto resp = client_->get("/v1/tasks");
+        const auto& task_list = resp.body.value("tasks", nlohmann::json::array());
         const auto task_it =
             std::find_if(task_list.begin(), task_list.end(),
                          [&](const auto& task) { return task.value("id", "") == task_id; });
