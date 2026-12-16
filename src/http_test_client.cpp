@@ -19,17 +19,6 @@ namespace charybdis {
 
 namespace {
 
-nlohmann::json parse_body(const httplib::Response& res) {
-  if (res.body.size() > HttpTestClient::kMaxBodyBytes) {
-    return {{"error", "response_too_large"}};
-  }
-  try {
-    return nlohmann::json::parse(res.body);
-  } catch (...) {
-    return {{"raw", res.body}};
-  }
-}
-
 /// Extracts the optional string `subject` field from a queue-starve body.
 /// Returns the empty string when the field is absent or not a string.
 std::string queue_starve_subject(const nlohmann::json& body) {
@@ -199,6 +188,17 @@ HttpTestClient::HttpTestClient(const std::string& base_url, RetryPolicy retry,
 
 HttpTestClient::~HttpTestClient() = default;
 
+nlohmann::json HttpTestClient::parse_response(const httplib::Response& res) {
+  if (res.body.size() > kMaxBodyBytes) {
+    return {{"error", "response_too_large"}};
+  }
+  try {
+    return nlohmann::json::parse(res.body);
+  } catch (...) {
+    return {{"raw", res.body}};
+  }
+}
+
 /// Apply the retry-with-backoff envelope around an httplib call.
 /// `func` must be invocable and return an `httplib::Result`. A `nullptr`-like
 /// result (status 0) is the transient signal that triggers retry. Any
@@ -218,7 +218,7 @@ HttpTestClient::Response HttpTestClient::run_with_retry(const RetryPolicy& polic
     auto res = func();
     if (res) {
       breaker.record_success();
-      return {res->status, parse_body(*res)};
+      return {res->status, parse_response(*res)};
     }
 
     breaker.record_failure();
