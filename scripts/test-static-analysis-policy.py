@@ -435,8 +435,11 @@ class TestIwyuHardGate(unittest.TestCase):
         )
         self.assertRegex(
             text,
-            r"set\(CMAKE_CXX_INCLUDE_WHAT_YOU_USE\s*\n?\s*\$\{INCLUDE_WHAT_YOU_USE_EXECUTABLE\} -Xiwyu --error\)",
+            r"set\(CMAKE_CXX_INCLUDE_WHAT_YOU_USE\s*\n?\s*"
+            r"\$\{INCLUDE_WHAT_YOU_USE_EXECUTABLE\}\s+-Xiwyu --error\s*\n?\s*"
+            r"-Xiwyu --mapping_file=\$\{_iwyu_mapping_file\}\)",
         )
+        self.assertIn('${CMAKE_CURRENT_LIST_DIR}/iwyu.imp', text)
         self.assertIn("message(FATAL_ERROR", text)
 
     def test_local_script_enables_iwyu_and_builds(self) -> None:

@@ -12,8 +12,10 @@
 
 #include <atomic>
 #include <chrono>
+#include <compare>
 #include <httplib.h>
-#include <memory>
+#include <map>
+#include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
 #include <thread>

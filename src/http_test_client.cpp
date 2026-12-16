@@ -3,7 +3,6 @@
 #include "charybdis/subject_filter.hpp"
 
 #include <algorithm>
-#include <atomic>
 #include <chrono>
 #include <httplib.h>
 #include <memory>

@@ -10,7 +10,6 @@
 #include "charybdis/test_helpers.hpp"
 
 #include <chrono>
-#include <cstddef>
 #include <cstdlib>
 #include <string>
 #include <string_view>

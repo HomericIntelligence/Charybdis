@@ -151,8 +151,13 @@ if(${PROJECT_NAME}_ENABLE_IWYU)
   if(INCLUDE_WHAT_YOU_USE_EXECUTABLE)
     # -Xiwyu --error turns any include-what-you-use suggestion into a hard
     # compile failure, so the required `lint` aggregate is a real gate (#184).
+    # The mapping file normalizes libstdc++/nlohmann internal headers to their
+    # public include paths and unifies gtest's quoted/angle include spelling.
+    set(_iwyu_mapping_file "${CMAKE_CURRENT_LIST_DIR}/iwyu.imp")
     set(CMAKE_CXX_INCLUDE_WHAT_YOU_USE
-        ${INCLUDE_WHAT_YOU_USE_EXECUTABLE} -Xiwyu --error)
+        ${INCLUDE_WHAT_YOU_USE_EXECUTABLE}
+        -Xiwyu --error
+        -Xiwyu --mapping_file=${_iwyu_mapping_file})
   else()
     message(FATAL_ERROR
       "Charybdis_ENABLE_IWYU=ON but include-what-you-use was not found")
