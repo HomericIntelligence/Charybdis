@@ -11,7 +11,10 @@
 #include "charybdis/test_helpers.hpp"
 
 #include <algorithm>
+#include <map>
 #include <memory>
+#include <nlohmann/json.hpp>
+#include <nlohmann/json_fwd.hpp>
 #include <string>
 #include <tuple>
 

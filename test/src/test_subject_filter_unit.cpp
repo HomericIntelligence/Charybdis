@@ -9,8 +9,10 @@
 
 #include "charybdis/http_test_client.hpp"
 #include "charybdis/subject_filter.hpp"
+#include "charybdis/version.hpp"
 
 #include <cstdlib>
+#include <nlohmann/json.hpp>
 #include <string>
 #include <string_view>
 
