@@ -972,7 +972,7 @@ class MergeQueuePolicyTests(unittest.TestCase):
             "lint": (
                 "static-analysis.yml",
                 "lint",
-                "[clang-format, clang-tidy, cppcheck, action-pins, markdown-lint]",
+                "[clang-format, clang-tidy, cppcheck, action-pins, markdown-lint, forbid-using-namespace]",
             ),
             "package": ("container.yml", "package", "[docker]"),
         }
