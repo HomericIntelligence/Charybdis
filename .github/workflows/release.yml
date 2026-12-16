@@ -11,9 +11,7 @@ on:
 
 concurrency:
   group: release-${{ github.ref }}
-  # Publishers are non-idempotent: a run awaiting environment approval or
-  # mid-publish must queue, never be cancelled by a newer run (#106).
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   validate:
@@ -112,28 +110,20 @@ jobs:
           } >> "${GITHUB_ENV}"
 
   build-release-binary:
-    name: Build release binary (${{ matrix.arch }})
-    runs-on: ${{ matrix.runs-on }}
+    name: Build release binary
+    runs-on: ubuntu-24.04
     needs: validate
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { arch: amd64, runs-on: ubuntu-24.04 }
-          - { arch: arm64, runs-on: ubuntu-24.04-arm }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build python3-pip g++-14
+          sudo apt-get install -y ninja-build python3-pip
           pip3 install --user conan
       - name: Configure Conan
-        run: |
-          export CC=gcc-14 CXX=g++-14
-          conan profile detect --force
+        run: conan profile detect --force
       - name: Install Conan dependencies
         run: |
           conan install . \
@@ -157,7 +147,7 @@ jobs:
           # binary Charybdis, not the target name Charybdis_cli.
           strip build/release/Charybdis
           mkdir -p dist
-          tar czf "dist/charybdis-linux-${{ matrix.arch }}.tar.gz" \
+          tar czf "dist/charybdis-linux-amd64.tar.gz" \
             -C build/release Charybdis
       - name: Generate SHA256 checksum
         working-directory: dist
@@ -168,18 +158,15 @@ jobs:
         working-directory: dist
         run: sha256sum --check "charybdis-${{ github.ref_name }}-linux-amd64.tar.gz.sha256"
       - name: Upload artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: dist-${{ matrix.arch }}
+          name: dist
           path: dist/
 
   build-container:
     name: Build and push container
     runs-on: ubuntu-24.04
     needs: build-release-binary
-    # GHCR publish gated behind manual approval of the 'release'
-    # environment (#106).
-    environment: release
     permissions:
       contents: read
       packages: write
@@ -188,17 +175,17 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        uses: docker/setup-qemu-action@96fe6ef7f33517b61c61be40b68a1882f3264fb8 # v4.2.0
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e # v4.3.0
       - name: Log in to GHCR
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Build image for Trivy scan
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
         with:
           context: .
           load: true
@@ -213,7 +200,7 @@ jobs:
           severity: HIGH,CRITICAL
       - name: Build and push multi-arch image
         id: push
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -228,7 +215,7 @@ jobs:
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
       - name: Generate SBOM
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0
         with:
           image: ghcr.io/${{ github.repository }}:${{ github.ref_name }}
           format: spdx-json
@@ -245,21 +232,17 @@ jobs:
     name: Publish GitHub Release
     runs-on: ubuntu-24.04
     needs: [build-release-binary, build-container]
-    # GitHub Release creation gated behind manual approval of the 'release'
-    # environment (#106).
-    environment: release
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Download artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          pattern: dist-*
-          merge-multiple: true
+          name: dist
           path: dist/
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
         with:
           files: dist/*
           generate_release_notes: true
