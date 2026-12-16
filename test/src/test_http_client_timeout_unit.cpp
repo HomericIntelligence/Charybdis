@@ -13,8 +13,9 @@
 #include "charybdis/http_test_client.hpp"
 
 #include <chrono>
+#include <compare>
 #include <httplib.h>
-#include <memory>
+#include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
 #include <thread>

@@ -12,9 +12,13 @@
 
 #include <atomic>
 #include <chrono>
+#include <compare>
+#include <cstddef>
+#include <functional>
 #include <httplib.h>
 #include <memory>
 #include <nlohmann/json.hpp>
+#include <nlohmann/json_fwd.hpp>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -289,7 +293,7 @@ class MockServer {
       if (flaky_hits_.fetch_add(1) == 0) {
         res.set_content_provider(
             1024, "application/json",
-            [](size_t /*offset*/, size_t /*length*/, httplib::DataSink& sink) -> bool {
+            [](std::size_t /*offset*/, std::size_t /*length*/, httplib::DataSink& sink) -> bool {
               static constexpr std::string_view kPartial = R"({"partial":)";
               sink.write(kPartial.data(), kPartial.size());
               return false;  // abort → abrupt TCP close mid-body

@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ci(iwyu)`: add a required include-what-you-use gate (`Charybdis_ENABLE_IWYU`,
+  `scripts/iwyu.sh`, and an `iwyu` job in the Static Analysis workflow wired into
+  the `lint` and `check-all` aggregates) so any new transitive-include violation
+  fails CI (#184).
 - Container release images now carry supply-chain attestations (#108): the
   release workflow generates an SPDX-JSON SBOM (`anchore/sbom-action`) and
   publishes signed SLSA build-provenance and SBOM attestations
