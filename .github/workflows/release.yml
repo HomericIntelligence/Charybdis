@@ -15,6 +15,9 @@ concurrency:
   # mid-publish must queue, never be cancelled by a newer run (#106).
   cancel-in-progress: false
 
+env:
+  TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+
 jobs:
   validate:
     name: Validate tag
@@ -24,6 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          ref: ${{ env.TAG_NAME }}
           fetch-depth: 0
 
       - name: Determine tag
@@ -125,6 +129,8 @@ jobs:
           - { arch: arm64, runs-on: ubuntu-24.04-arm }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ env.TAG_NAME }}
       - name: Install dependencies
         run: |
           sudo apt-get update
@@ -162,11 +168,11 @@ jobs:
       - name: Generate SHA256 checksum
         working-directory: dist
         run: |
-          sha256sum charybdis-linux-amd64.tar.gz \
-            > "charybdis-${{ github.ref_name }}-linux-amd64.tar.gz.sha256"
+          sha256sum "charybdis-linux-${{ matrix.arch }}.tar.gz" \
+            > "charybdis-${TAG_NAME}-linux-${{ matrix.arch }}.tar.gz.sha256"
       - name: Verify SHA256 checksum
         working-directory: dist
-        run: sha256sum --check "charybdis-${{ github.ref_name }}-linux-amd64.tar.gz.sha256"
+        run: sha256sum --check "charybdis-${TAG_NAME}-linux-${{ matrix.arch }}.tar.gz.sha256"
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -187,6 +193,8 @@ jobs:
       attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ env.TAG_NAME }}
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - name: Set up Docker Buildx
@@ -219,7 +227,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            ghcr.io/${{ github.repository }}:${{ github.ref_name }}
+            ghcr.io/${{ github.repository }}:${{ env.TAG_NAME }}
             ghcr.io/${{ github.repository }}:latest
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -230,7 +238,7 @@ jobs:
       - name: Generate SBOM
         uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
         with:
-          image: ghcr.io/${{ github.repository }}:${{ github.ref_name }}
+          image: ghcr.io/${{ github.repository }}:${{ env.TAG_NAME }}
           format: spdx-json
           output-file: sbom.spdx.json
       - name: Attest SBOM
@@ -252,6 +260,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ env.TAG_NAME }}
       - name: Download artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -263,4 +273,4 @@ jobs:
         with:
           files: dist/*
           generate_release_notes: true
-          tag_name: ${{ github.ref_name }}
+          tag_name: ${{ env.TAG_NAME }}
