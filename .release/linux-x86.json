@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "repository": "HomericIntelligence/Charybdis",
+  "description": "Charybdis x86-64 Linux CLI archive (tag release retained in release.yml with multi-arch container and provenance)",
+  "version": {
+    "tag_pattern": "^v[0-9]+\\.[0-9]+\\.[0-9]+$",
+    "sources": [
+      {
+        "type": "regex",
+        "path": "CMakeLists.txt",
+        "pattern": "(?s)project\\(\\s*Charybdis\\s+VERSION\\s+([0-9]+\\.[0-9]+\\.[0-9]+)"
+      }
+    ]
+  },
+  "notes": {
+    "mode": "changelog",
+    "path": "CHANGELOG.md"
+  },
+  "components": [
+    {
+      "name": "cli-archive",
+      "profile": "native",
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 60,
+      "setup": "sudo apt-get update && sudo apt-get install -y ninja-build python3-pip g++-14 && python3 -m pip install --user conan",
+      "build": "set -euo pipefail\nexport CC=gcc-14 CXX=g++-14\nexport PATH=\"$HOME/.local/bin:$PATH\"\nconan profile detect --force\nconan install . --output-folder=build/release --build=missing --lockfile=conan.lock -s build_type=Release -s compiler=gcc -s compiler.version=14 -s compiler.libcxx=libstdc++11 -s compiler.cppstd=20\ncmake --preset release\ncmake --build --preset release\nctest --preset release\nstrip build/release/Charybdis\nmkdir -p dist\ntar czf dist/charybdis-linux-amd64.tar.gz -C build/release Charybdis",
+      "smoke": "set -euo pipefail; tmp=$(mktemp -d); trap 'rm -rf \"$tmp\"' EXIT; tar -xzf dist/charybdis-linux-amd64.tar.gz -C \"$tmp\"; file \"$tmp/Charybdis\" | grep -q 'ELF 64-bit LSB.*x86-64'",
+      "artifacts": [
+        "dist/charybdis-linux-*.tar.gz"
+      ],
+      "sbom": true,
+      "sbom_path": "src",
+      "publish": [
+        "github"
+      ]
+    }
+  ]
+}
