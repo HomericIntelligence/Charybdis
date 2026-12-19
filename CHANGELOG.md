@@ -51,6 +51,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/tsan-triage.md` runbook for adding TSan suppressions in response
   to real CI failures (#59).
 
+## [0.1.1] - 2026-12-19
+
+### Fixed
+
+- Release workflow now uses the lowercase GHCR image name
+  `ghcr.io/homericintelligence/charybdis` for image builds, scans, pushes,
+  attestations, and SBOM generation, fixing the `repository name must be
+  lowercase` failure on the v0.1.0 tag run.
+
 ## [0.1.0] — 2026-05-04
 
 ### Added
