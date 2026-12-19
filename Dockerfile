@@ -93,9 +93,15 @@ RUN --mount=type=secret,id=conan_cache,required=false,uid=10001,gid=10001,mode=0
     else \
         echo "[charybdis] Conan cache: NOT present - cold install"; \
     fi; \
+    case "$(uname -m)" in \
+        x86_64) conan_arch=x86_64 ;; \
+        aarch64|arm64) conan_arch=armv8 ;; \
+        *) echo "unsupported build architecture: $(uname -m)" >&2; exit 1 ;; \
+    esac; \
+    sed "s/^arch=.*/arch=${conan_arch}/" conan/profiles/default > /tmp/conan-profile; \
     conan install . \
         --output-folder=build \
-        --profile:all=conan/profiles/default \
+        --profile:all=/tmp/conan-profile \
         --build=missing
 
 # Copy CMake configuration.
