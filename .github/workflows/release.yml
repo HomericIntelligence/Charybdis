@@ -211,11 +211,11 @@ jobs:
           context: .
           load: true
           platforms: linux/amd64
-          tags: ghcr.io/${{ github.repository }}:scan-target
+          tags: ghcr.io/homericintelligence/charybdis:scan-target
       - name: Scan image with Trivy
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: ghcr.io/${{ github.repository }}:scan-target
+          image-ref: ghcr.io/homericintelligence/charybdis:scan-target
           exit-code: '1'
           ignore-unfixed: true
           severity: HIGH,CRITICAL
@@ -227,24 +227,24 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            ghcr.io/${{ github.repository }}:${{ env.TAG_NAME }}
-            ghcr.io/${{ github.repository }}:latest
+            ghcr.io/homericintelligence/charybdis:${{ env.TAG_NAME }}
+            ghcr.io/homericintelligence/charybdis:latest
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-name: ghcr.io/${{ github.repository }}
+          subject-name: ghcr.io/homericintelligence/charybdis
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
       - name: Generate SBOM
         uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
         with:
-          image: ghcr.io/${{ github.repository }}:${{ env.TAG_NAME }}
+          image: ghcr.io/homericintelligence/charybdis:${{ env.TAG_NAME }}
           format: spdx-json
           output-file: sbom.spdx.json
       - name: Attest SBOM
         uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
         with:
-          subject-name: ghcr.io/${{ github.repository }}
+          subject-name: ghcr.io/homericintelligence/charybdis
           subject-digest: ${{ steps.push.outputs.digest }}
           sbom-file-path: sbom.spdx.json
           push-to-registry: true
